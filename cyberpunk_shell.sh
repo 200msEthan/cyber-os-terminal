@@ -133,9 +133,10 @@ if [[ "${CYBER_OS_NO_ALIASES:-}" != "1" ]]; then
         _CYBER_BAT=""
     fi
     if [[ -n "$_CYBER_BAT" ]]; then
-        # Pretty output on a terminal, the real cat in pipes and redirects
+        # Pretty output on a terminal, the real cat in pipes and redirects.
+        # A first argument with "-" also gets the real cat, because bat does not know every cat flag.
         _cyber_cat() {
-            if [[ -t 1 ]]; then
+            if [[ -t 1 && "${1:-}" != -* ]]; then
                 command "$_CYBER_BAT" --style=numbers,changes --color=auto --paging=never "$@"
             else
                 command cat "$@"

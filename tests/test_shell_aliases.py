@@ -66,6 +66,13 @@ class ShellAliasesTest(unittest.TestCase):
                 self.assertIn("batcat --style=numbers,changes", output)
                 self.assertIn("note.txt", output)
 
+    def test_cat_with_a_flag_is_the_real_cat_on_a_terminal(self):
+        for shell in ("bash", "zsh"):
+            with self.subTest(shell=shell):
+                output = self.run_shell(shell, "cat -u note.txt", on_terminal=True)
+                self.assertIn("plain note", output)
+                self.assertNotIn("batcat", output)
+
     def test_ls_leaves_the_color_choice_to_eza(self):
         for shell in ("bash", "zsh"):
             with self.subTest(shell=shell):

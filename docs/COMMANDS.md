@@ -589,7 +589,7 @@ cat app.py         # syntax-highlighted
 \cat app.py        # the original cat (bypass the alias)
 ```
 
-`cat` and `ls` only add colors when they write to the terminal, so `cat file.json | jq` and `ls | wc -l` get plain text.
+`cat` and `ls` only add colors when they write to the terminal, so `cat file.json | jq` and `ls | wc -l` get plain text. `cat` with a flag (`cat -n app.py`) always runs the original `cat`.
 
 Prefer your own `ls`, `cat`, `top` and friends? Set `export CYBER_OS_NO_ALIASES=1` before the line that sources `cyberpunk_shell.sh` in your `~/.bashrc` / `~/.zshrc` to skip every alias in the table above. The `cyber-*` commands stay.
 
