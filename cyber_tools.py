@@ -31,6 +31,7 @@ import json
 import math
 import os
 import platform
+import plistlib
 import re
 import secrets
 import shutil
@@ -624,6 +625,36 @@ def tool_kill_port(port: int, force: bool = False):
 # ============================================================================
 # 3. JOB SCAN, LIVE THREAD COUNTS & SCHEDULED JOBS INVENTORY
 # ============================================================================
+LAUNCHD_DIRS = ("~/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons")
+
+
+def list_launchd_jobs(dirs: Tuple[str, ...] = LAUNCHD_DIRS) -> List[Tuple[str, str]]:
+    """Return (label, command) for each launchd `.plist` in `dirs` (user agents, then system agents and daemons).
+
+    A file that can't be read or parsed is still a job, so it is listed under its file name.
+    """
+    jobs: List[Tuple[str, str]] = []
+    for folder in dirs:
+        folder = os.path.expanduser(folder)
+        try:
+            names = sorted(f for f in os.listdir(folder) if f.endswith(".plist") and not f.startswith("."))
+        except OSError:
+            continue
+        for name in names:
+            label, command = name[: -len(".plist")], "unreadable plist"
+            try:
+                with open(os.path.join(folder, name), "rb") as f:
+                    job = plistlib.load(f)
+                label = str(job.get("Label") or label)
+                args = job.get("ProgramArguments") or [job.get("Program") or "no command"]
+                command = " ".join(str(a) for a in args)
+            except Exception:
+                pass
+            # One line per job, also when the command is a multi-line script.
+            jobs.append((" ".join(label.split()), " ".join(command.split())))
+    return jobs
+
+
 def tool_jobs_and_threads():
     print_header(
         "CYBER-JOBS // LIVE THREAD TELEMETRY, PROCESS JOBS & SCHEDULER AUDIT",
@@ -726,6 +757,7 @@ def tool_jobs_and_threads():
     sys_cron_count = 0
     systemd_timers_count = 0
     win_tasks_count = 0
+    launchd_jobs: List[Tuple[str, str]] = []
     daemon_jobs: List[str] = []
 
     if OS_NAME in ("Linux", "Darwin"):
@@ -758,6 +790,9 @@ def tool_jobs_and_threads():
             except Exception:
                 pass
 
+        if OS_NAME == "Darwin":
+            launchd_jobs = list_launchd_jobs()
+
         for pid, name, threads, _, _ in procs:
             if name in ("cron", "crond", "atd", "anacron", "systemd-timesyn", "ollama", "dockerd", "containerd", "sshd", "redis-server", "postgres"):
                 daemon_jobs.append(f"{name} (PID {pid}, {threads}T)")
@@ -773,13 +808,22 @@ def tool_jobs_and_threads():
         except Exception:
             pass
 
-    total_scheduled = len(user_cron_jobs) + sys_cron_count + systemd_timers_count + win_tasks_count + len(daemon_jobs)
+    total_scheduled = (
+        len(user_cron_jobs)
+        + sys_cron_count
+        + systemd_timers_count
+        + len(launchd_jobs)
+        + win_tasks_count
+        + len(daemon_jobs)
+    )
     print(f"  {GRAY}▸ User Crontab Jobs      :{RESET} {CYAN}{BOLD}{len(user_cron_jobs)}{RESET}")
     if OS_NAME in ("Linux", "Darwin"):
         print(f"  {GRAY}▸ System Cron Scripts    :{RESET} {YELLOW}{BOLD}{sys_cron_count}{RESET} (/etc/cron.*)")
         print(f"  {GRAY}▸ Active Service Daemons :{RESET} {GREEN}{BOLD}{len(daemon_jobs)}{RESET} ({', '.join(daemon_jobs[:5]) or 'None'})")
     if OS_NAME == "Linux":
         print(f"  {GRAY}▸ Systemd Active Timers  :{RESET} {GREEN}{BOLD}{systemd_timers_count}{RESET}")
+    if OS_NAME == "Darwin":
+        print(f"  {GRAY}▸ launchd Agents/Daemons :{RESET} {GREEN}{BOLD}{len(launchd_jobs)}{RESET}")
     if OS_NAME == "Windows":
         print(f"  {GRAY}▸ Windows Scheduled Tasks:{RESET} {GREEN}{BOLD}{win_tasks_count}{RESET}")
     print(f"  {GRAY}▸ TOTAL SCHEDULED / BG   :{RESET} {MAGENTA}{BOLD}{plural(total_scheduled, 'active scheduled/daemon job')}{RESET}")
@@ -788,6 +832,10 @@ def tool_jobs_and_threads():
         print(f"\n  {CYAN}Active User Crontab Entries:{RESET}")
         for job in user_cron_jobs[:8]:
             print(f"    {GREEN}• {job[:76]}{RESET}")
+    if launchd_jobs:
+        print(f"\n  {CYAN}launchd Agents & Daemons:{RESET}")
+        for label, command in launchd_jobs:
+            print(f"    {GREEN}• {label}{RESET} {GRAY}{command[:76]}{RESET}")
     print()
 
 
