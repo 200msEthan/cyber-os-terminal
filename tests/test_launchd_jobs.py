@@ -33,6 +33,10 @@ class LaunchdJobsTest(unittest.TestCase):
             self.jobs(), [("com.example.one", "/bin/one"), ("com.example.sync", "/usr/bin/rsync -a x")]
         )
 
+    def test_program_arguments_as_one_string_is_not_split_into_letters(self):
+        self.write("a.plist", {"Label": "a", "ProgramArguments": "/bin/one"})
+        self.assertEqual(self.jobs(), [("a", "/bin/one")])
+
     def test_a_multi_line_script_stays_on_one_line(self):
         self.write("a.plist", {"Label": "a", "ProgramArguments": ["/bin/sh", "-c", "echo 1\n  echo 2"]})
         self.assertEqual(self.jobs(), [("a", "/bin/sh -c echo 1 echo 2")])
@@ -52,16 +56,18 @@ class LaunchdJobsTest(unittest.TestCase):
         self.assertEqual(self.jobs(), [])
 
     def run_on_a_mac(self, module, function):
-        """Run `function` as on macOS, with only this test's folder as ~/Library/LaunchAgents and no cron jobs."""
+        """Run `function` as on macOS, with only this test's folder for launchd jobs and no cron jobs."""
         real_listdir = os.listdir
 
         def listdir(path):
-            if path == os.path.expanduser("~/Library/LaunchAgents"):
+            if path in (self.dir, os.path.expanduser("~/Library/LaunchAgents")):
                 return real_listdir(self.dir)
             raise FileNotFoundError(path)
 
         out = io.StringIO()
         with mock.patch.object(module, "OS_NAME", "Darwin"), mock.patch.object(
+            cyber_tools, "LAUNCHD_DIRS", (self.dir,)
+        ), mock.patch.object(
             module.subprocess, "check_output", side_effect=OSError
         ), mock.patch.object(module.os, "listdir", listdir), contextlib.redirect_stdout(out):
             result = function()
@@ -73,9 +79,24 @@ class LaunchdJobsTest(unittest.TestCase):
         _, text = self.run_on_a_mac(cyber_tools, cyber_tools.tool_jobs_and_threads)
         self.assertRegex(text, r"launchd Agents/Daemons : 2\n")
         self.assertIn("2 active scheduled/daemon jobs", text)
-        self.assertIn("• one ", text)
+        self.assertIn("• one /bin/one\n", text)
         (_, _, scheduled), _ = self.run_on_a_mac(scifi_hud, scifi_hud.get_threads_and_jobs_summary)
         self.assertEqual(scheduled, 2)
+
+    def test_a_long_label_stays_inside_the_box(self):
+        self.write("a.plist", {"Label": "L" * 120, "Program": "/bin/one"})
+        _, text = self.run_on_a_mac(cyber_tools, cyber_tools.tool_jobs_and_threads)
+        (line,) = [ln for ln in text.splitlines() if "• LLL" in ln]
+        self.assertLessEqual(cyber_tools.visible_len(line), 88)
+        self.assertTrue(line.endswith("…"))
+
+    def test_a_long_list_is_cut_but_the_count_is_full(self):
+        for i in range(18):
+            self.write(f"{i:02}.plist", {"Label": f"job{i:02}", "Program": "/bin/x"})
+        _, text = self.run_on_a_mac(cyber_tools, cyber_tools.tool_jobs_and_threads)
+        self.assertRegex(text, r"launchd Agents/Daemons : 18\n")
+        self.assertIn("• job14 /bin/x\n    … and 3 more\n", text)
+        self.assertNotIn("job15", text)
 
 
 if __name__ == "__main__":

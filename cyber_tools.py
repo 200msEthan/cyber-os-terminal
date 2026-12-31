@@ -626,15 +626,16 @@ def tool_kill_port(port: int, force: bool = False):
 # 3. JOB SCAN, LIVE THREAD COUNTS & SCHEDULED JOBS INVENTORY
 # ============================================================================
 LAUNCHD_DIRS = ("~/Library/LaunchAgents", "/Library/LaunchAgents", "/Library/LaunchDaemons")
+MAX_LAUNCHD_LINES = 15  # job lines that `cyber-jobs` prints; the count above them is always the full one
 
 
-def list_launchd_jobs(dirs: Tuple[str, ...] = LAUNCHD_DIRS) -> List[Tuple[str, str]]:
-    """Return (label, command) for each launchd `.plist` in `dirs` (user agents, then system agents and daemons).
+def list_launchd_jobs(dirs: Optional[Tuple[str, ...]] = None) -> List[Tuple[str, str]]:
+    """Return (label, command) for each launchd `.plist` in `dirs` (by default LAUNCHD_DIRS: user, then system jobs).
 
     A file that can't be read or parsed is still a job, so it is listed under its file name.
     """
     jobs: List[Tuple[str, str]] = []
-    for folder in dirs:
+    for folder in dirs or LAUNCHD_DIRS:
         folder = os.path.expanduser(folder)
         try:
             names = sorted(f for f in os.listdir(folder) if f.endswith(".plist") and not f.startswith("."))
@@ -647,6 +648,8 @@ def list_launchd_jobs(dirs: Tuple[str, ...] = LAUNCHD_DIRS) -> List[Tuple[str, s
                     job = plistlib.load(f)
                 label = str(job.get("Label") or label)
                 args = job.get("ProgramArguments") or [job.get("Program") or "no command"]
+                if isinstance(args, str):
+                    args = [args]
                 command = " ".join(str(a) for a in args)
             except Exception:
                 pass
@@ -834,8 +837,11 @@ def tool_jobs_and_threads():
             print(f"    {GREEN}• {job[:76]}{RESET}")
     if launchd_jobs:
         print(f"\n  {CYAN}launchd Agents & Daemons:{RESET}")
-        for label, command in launchd_jobs:
-            print(f"    {GREEN}• {label}{RESET} {GRAY}{command[:76]}{RESET}")
+        for label, command in launchd_jobs[:MAX_LAUNCHD_LINES]:
+            line = f"    {GREEN}• {label}{RESET} {GRAY}{command}{RESET}"
+            print(truncate_visible(line, BOX_INNER_WIDTH + 2))
+        if len(launchd_jobs) > MAX_LAUNCHD_LINES:
+            print(f"    {GRAY}… and {len(launchd_jobs) - MAX_LAUNCHD_LINES} more{RESET}")
     print()
 
 
